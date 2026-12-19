@@ -15,13 +15,7 @@ else
   PLUGIN_VERSION="1.0.0"
 fi
 
-if git remote get-url origin 2>/dev/null | grep -q 'github.com'; then
-  REPO_URL=$(git remote get-url origin | sed -E 's/.*github\.com[:\/](.+?)(\.git)?$/https:\/\/github.com\/\1/')
-  REPO_OWNER=$(git remote get-url origin | sed -E 's/.*github\.com[:\/](.+?)\/.+?(\.git)?$/\1/')
-else
-  REPO_URL="https://github.com/<username>/<repo>"
-  REPO_OWNER="<your-github-username>"
-fi
+REPO_URL=$(git remote get-url origin 2>/dev/null | sed -E 's#^.*github\.com[:/]#https://github.com/#; s#\.git$##' || true)
 
 VAULT_PLUGIN_DIR="${VAULT_PLUGINS_BASE}/${PLUGIN_ID}"
 
@@ -84,6 +78,14 @@ cmd_bump() {
       pkg.version = nextVersion;
       fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
       console.log('    ✓ Updated package.json');
+    }
+
+    if (fs.existsSync('package-lock.json')) {
+      const lock = JSON.parse(fs.readFileSync('package-lock.json', 'utf8'));
+      lock.version = nextVersion;
+      if (lock.packages && lock.packages['']) lock.packages[''].version = nextVersion;
+      fs.writeFileSync('package-lock.json', JSON.stringify(lock, null, 2) + '\n');
+      console.log('    ✓ Updated package-lock.json');
     }
 
     // 3. versions.json
@@ -183,65 +185,62 @@ cmd_release() {
   ls -lh dist/
 }
 
-cmd_git_help() {
-  cat <<EOF
-======================================================================
-                  OBSIDIAN PLUGIN RELEASE WORKFLOW
-======================================================================
-Plugin:  ${PLUGIN_ID}
-Version: ${PLUGIN_VERSION}
-Repo:    ${REPO_URL}
+manifest_version() {
+  node -p "require('./manifest.json').version"
+}
 
-----------------------------------------------------------------------
-1. RELEASE ASSETS & VERSION TAGGING
-----------------------------------------------------------------------
-Build & stage binaries:
-   ./dev.sh release
+die() {
+  echo "==> Error: $*" >&2
+  exit 1
+}
 
-Commit, push, and create tag:
-   git push origin main
-   git tag -a "${PLUGIN_VERSION}" -m "Release ${PLUGIN_VERSION}"
-   git push origin "${PLUGIN_VERSION}"
+cmd_publish() {
+  local target="${1:-}"
+  local branch version remote_tags
 
-Publish GitHub Release:
-   Web: ${REPO_URL}/releases/new?tag=${PLUGIN_VERSION}
-   Upload ONLY the 3 compiled assets from ./dist/:
-     - dist/manifest.json
-     - dist/main.js
-     - dist/styles.css (if present)
+  branch=$(git branch --show-current)
+  [ "$branch" = "main" ] || die "Publish from main (you are on '${branch}')."
 
-----------------------------------------------------------------------
-2. COMMUNITY PLUGINS SUBMISSION (SHALLOW CLONE)
-----------------------------------------------------------------------
-Fork the official repository on GitHub:
-   https://github.com/obsidianmd/obsidian-releases (Click "Fork")
+  echo "==> Checking GitHub..."
+  git fetch --quiet origin main || die "Could not reach GitHub. Try again."
+  git merge-base --is-ancestor origin/main HEAD ||
+    die "GitHub has commits you don't. Run: git pull --rebase"
+  remote_tags=$(git ls-remote --tags origin) || die "Could not reach GitHub. Try again."
 
-Shallow clone your fork locally:
-   git clone --depth 1 https://github.com/${REPO_OWNER}/obsidian-releases.git
-   cd obsidian-releases
-   git checkout -b add-${PLUGIN_ID}
+  # Fail on type or lint errors before any version file changes
+  cmd_check
 
-Edit community-plugins.json (must maintain strict alphabetical order by id):
-   Find where "id": "${PLUGIN_ID}" fits alphabetically and insert:
+  if [ -n "$target" ]; then
+    cmd_bump "$target"
+  fi
+  version=$(manifest_version)
 
-   {
-     "id": "${PLUGIN_ID}",
-     "name": "$(grep '"name"' manifest.json | head -1 | sed -E 's/.*"name"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/')",
-     "author": "$(grep '"author"' manifest.json | head -1 | sed -E 's/.*"author"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/')",
-     "description": "$(grep '"description"' manifest.json | head -1 | sed -E 's/.*"description"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/')",
-     "repo": "${REPO_OWNER}/${PLUGIN_ID}"
-   },
+  if grep -qE "refs/tags/${version//./\\.}$" <<<"$remote_tags"; then
+    die "${version} is already published. Run: ./dev.sh publish patch (or minor / major)"
+  fi
 
-Run the official validation suite:
-   npm install
-   npm test
+  echo ""
+  echo "==> About to publish ${version}. Uncommitted files that will be included:"
+  git status --short
+  local answer=""
+  read -r -p "==> Commit, tag and push ${version}? [y/N] " answer || true
+  if [[ ! "$answer" =~ ^[Yy]$ ]]; then
+    echo "==> Stopped. Nothing was committed or pushed."
+    [ -z "$target" ] || echo "    The version is now ${version}; run './dev.sh publish' (no argument) to publish it."
+    return 1
+  fi
 
-Commit, push, and open PR:
-   git add community-plugins.json
-   git commit -m "Add ${PLUGIN_ID}"
-   git push origin add-${PLUGIN_ID}
-======================================================================
-EOF
+  git add -A
+  git diff --cached --quiet || git commit -m "Release ${version}"
+  # -f moves a local-only tag left over from an earlier failed push
+  git tag -f -a "$version" -m "Release ${version}"
+  git push --atomic origin main "refs/tags/${version}" ||
+    die "Push failed. Fix the problem, then run: ./dev.sh publish (no argument)"
+
+  echo ""
+  echo "==> Pushed. GitHub is now building the release (about a minute):"
+  echo "    Progress: ${REPO_URL}/actions"
+  echo "    Release:  ${REPO_URL}/releases/tag/${version}"
 }
 
 cmd_help() {
@@ -260,7 +259,10 @@ Commands:
   link               Create/verify symlink from this repository to your vault
   check              Run tsc, ESLint (if configured), and production build
   release            Run full check suite and copy release assets into ./dist/
-  git                Print Git tag and GitHub release commands
+  publish [target]   Check, bump (if target given), commit, tag and push;
+                     GitHub Actions then creates the release
+                     target: patch | minor | major | x.y.z (omit to publish
+                     the current version)
   help               Display this message
 EOF
 }
@@ -276,7 +278,10 @@ bump)
 link) cmd_link ;;
 check) cmd_check ;;
 release) cmd_release ;;
-git) cmd_git_help ;;
+publish)
+  shift
+  cmd_publish "${1:-}"
+  ;;
 help | -h | --help) cmd_help ;;
 *)
   echo "Unknown command: $1"
