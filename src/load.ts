@@ -39,6 +39,19 @@ export default class FeatherweightWallpaper extends Plugin {
         this.updateBackground(win.doc),
       ),
     );
+    // Keep the wallpaper when its file (or a parent folder) is moved or renamed
+    this.registerEvent(
+      this.app.vault.on("rename", (file, oldPath) => {
+        let changed = false;
+        for (const key of ["editorImage", "navImage"] as const) {
+          if (this.settings[key].trim() === oldPath) {
+            this.settings[key] = file.path;
+            changed = true;
+          }
+        }
+        if (changed) void this.saveSettings();
+      }),
+    );
   }
 
   onunload() {
@@ -72,18 +85,18 @@ export default class FeatherweightWallpaper extends Plugin {
 
     // Direct remote web address
     if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
-      return `url('${trimmed}')`;
+      return `url(${JSON.stringify(trimmed)})`;
     }
 
     // Vault local path
     const file = this.app.vault.getAbstractFileByPath(trimmed);
     if (file instanceof TFile) {
       const resourcePath = this.app.vault.getResourcePath(file);
-      return `url('${resourcePath}')`;
+      return `url(${JSON.stringify(resourcePath)})`;
     }
 
-    // Fallback: try raw string if user provided absolute path/local uri
-    return `url('${trimmed}')`;
+    // Fallback: pass the raw string through (e.g. data: URIs)
+    return `url(${JSON.stringify(trimmed)})`;
   }
 
   updateBackground(targetDoc?: Document) {

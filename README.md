@@ -1,34 +1,42 @@
 # Featherweight Local Wallpaper
 
-0-overhead background wallpaper plugin => Obsidian. Supports drag & drop to set local images without a local web-server (+ file-nav wallpaper).
-Rendered directly via GPU-accelerated CSS variables.
+A lightweight wallpaper plugin for Obsidian. Put an image behind your editor and another behind your file navigator, straight from your computer, with no local web server.
+
+![Featherweight Local Wallpaper settings](assets/settings.png)
 
 ---
 
 ## Features
 
-- **Local & Remote Support:** Use local images on your system. (e.g., `~/Downloads/wallpaper.png`) or external web URLs (`https://...`).
+- **Separate backgrounds** for the editor and the file navigator.
 
-- **Zero-Overhead Architecture:** Uses native Obsidian resource paths and pure CSS custom properties (`var(--...)`). Rendering, scaling, and opacity are offloaded directly to Chromium's GPU compositor.
+- **Local and remote images:** drop or pick an image from your computer, point to one already in your vault, or paste a web URL (`https://...`).
 
-- **Visual Fine-Tuning:**
-  - Adjustable opacity ($0\text{–}100\%$)
-  - Native Gaussian blur slider ($0\text{–}40\text{ px}$)
-  - Translucent contrast overlay for text legibility
-  - Darkness overlay slider for high-brightness images
-  - (etc. Maybe add text-colour later)
+- **Lightweight:** plain CSS custom properties (`var(--...)`), so rendering, scaling and opacity are handled by Chromium.
+
+- **Visual fine-tuning:**
+
+  | Setting | Editor | File navigator |
+  | --- | :---: | :---: |
+  | Opacity (0–100%) | ✓ | ✓ |
+  | Gaussian blur (0–40 px) | ✓ | ✓ |
+  | Contrast overlay for legibility | ✓ | |
+  | Darkness overlay for bright images | ✓ | |
+  | Text shadow | | ✓ |
 
 ---
 
 ## Usage
 
-1. **Settings -> Featherweight Local Wallpaper**
+1. Open **Settings → Featherweight Local Wallpaper**.
+2. Drop an image onto the box, or click the box to choose a file.
+3. Adjust the sliders until your notes are comfortable to read.
 
-2. Drag & drop your wallpaper into the box.
+Images added this way are copied into a `_wallpapers` folder in your vault. You can also type a vault path (e.g. `attachments/bg.png`) or a URL into **Image source**. Paths outside the vault, such as `~/Downloads/bg.png`, don't work when typed, so drop or pick the file instead.
 
 ---
 
-### Installation
+## Installation
 
 #### From Community Plugins (Recommended)
 
@@ -48,12 +56,4 @@ Rendered directly via GPU-accelerated CSS variables.
 
 3. Move the three downloaded files into that folder (manifest.json, styles.css, main.js)
 
-4. Reload Obsidian and enable the plugin in **Community plugins.**
-
----
-
-## Personal Note
-
-3yrs ago, this was my first "real" programming project. I called it "Hoshikawa Version 1" or something like that. Anyway, I never put it onto obsidian community plugins because I was frustrated that I couldn't get local images to work and because I wanted way more customization like a colour picker (struggling to make a colour picker is what drew me further into programming). . . And all the important parts were 100% vibe coded or stolen.
-
-I greatly regret that I didn't just go a little harder and published it as is but oh well? I got my friends to use it anyway.
+4. Reload Obsidian and enable the plugin in **Community plugins**.

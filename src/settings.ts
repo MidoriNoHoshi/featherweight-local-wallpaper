@@ -1,5 +1,12 @@
 import FeatherweightWallpaper from "./load";
-import { App, PluginSettingTab, Setting, TFile, normalizePath } from "obsidian";
+import {
+  App,
+  Notice,
+  PluginSettingTab,
+  Setting,
+  TFile,
+  normalizePath,
+} from "obsidian";
 
 export class URL_SettingsTab extends PluginSettingTab {
   plugin: FeatherweightWallpaper;
@@ -208,7 +215,32 @@ export class URL_SettingsTab extends PluginSettingTab {
     parentEl: HTMLElement,
     targetKey: "editorImage" | "navImage",
   ) {
-    const dropBox = parentEl.createDiv({ cls: "wallpaper-drop-zone" });
+    const dropBox = parentEl.createDiv({
+      cls: "wallpaper-drop-zone",
+      attr: { role: "button", tabindex: "0" },
+    });
+
+    // Clicking opens the system file picker (the only way to upload on mobile)
+    const fileInput = parentEl.createEl("input", {
+      cls: "wallpaper-file-input",
+      type: "file",
+      attr: { accept: "image/*" },
+    });
+    fileInput.addEventListener("change", () => {
+      const file = fileInput.files?.[0];
+      if (!file) return;
+      if (!this.isImageFile(file.name)) {
+        new Notice(`Unsupported image type: ${file.name}`);
+        return;
+      }
+      void this.importImage(file, targetKey);
+    });
+    dropBox.addEventListener("click", () => fileInput.click());
+    dropBox.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      fileInput.click();
+    });
 
     dropBox.createSpan({
       cls: "wallpaper-drop-zone-plus",
@@ -216,7 +248,7 @@ export class URL_SettingsTab extends PluginSettingTab {
     });
     dropBox.createSpan({
       cls: "wallpaper-drop-zone-text",
-      text: "Drag & drop image file",
+      text: "Drop an image here, or click to browse",
     });
 
     const preventDefault = (e: DragEvent) => {
@@ -251,35 +283,7 @@ export class URL_SettingsTab extends PluginSettingTab {
         if (files && files.length > 0) {
           const file = files[0];
           if (file && this.isImageFile(file.name)) {
-            const buffer = await file.arrayBuffer();
-            const folder = "_wallpapers";
-
-            const folderExists = this.app.vault.getAbstractFileByPath(folder);
-            if (!folderExists) {
-              await this.app.vault.createFolder(folder);
-            }
-
-            const targetPath = normalizePath(`${folder}/${file.name}`);
-            let targetFile = this.app.vault.getAbstractFileByPath(targetPath);
-
-            if (targetFile instanceof TFile) {
-              await this.app.vault.modifyBinary(targetFile, buffer);
-            } else {
-              targetFile = await this.app.vault.createBinary(
-                targetPath,
-                buffer,
-              );
-            }
-
-            if (targetFile instanceof TFile) {
-              this.plugin.settings[targetKey] = targetFile.path;
-            } else {
-              this.plugin.settings[targetKey] = targetPath;
-            }
-
-            await this.plugin.saveSettings();
-            this.plugin.updateBackground();
-            this.display();
+            await this.importImage(file, targetKey);
             return;
           }
         }
@@ -326,6 +330,54 @@ export class URL_SettingsTab extends PluginSettingTab {
         }
       })();
     });
+  }
+
+  /** Copy an outside image into the vault and select it as the wallpaper. */
+  private async importImage(file: File, targetKey: "editorImage" | "navImage") {
+    const buffer = await file.arrayBuffer();
+    const folder = "_wallpapers";
+
+    if (!this.app.vault.getAbstractFileByPath(folder)) {
+      await this.app.vault.createFolder(folder);
+    }
+
+    this.plugin.settings[targetKey] = await this.saveWithoutOverwrite(
+      folder,
+      file.name,
+      buffer,
+    );
+    await this.plugin.saveSettings();
+    this.display();
+  }
+
+  /**
+   * Reuses an identical existing file; otherwise picks a free name such as
+   * "image-1.png" so a different image is never overwritten.
+   */
+  private async saveWithoutOverwrite(
+    folder: string,
+    name: string,
+    buffer: ArrayBuffer,
+  ): Promise<string> {
+    const dot = name.lastIndexOf(".");
+    const stem = name.slice(0, dot);
+    const ext = name.slice(dot);
+    const incoming = new Uint8Array(buffer);
+
+    for (let i = 0; ; i++) {
+      const path = normalizePath(`${folder}/${i ? `${stem}-${i}${ext}` : name}`);
+      const existing = this.app.vault.getAbstractFileByPath(path);
+      if (!existing) {
+        await this.app.vault.createBinary(path, buffer);
+        return path;
+      }
+      if (existing instanceof TFile && existing.stat.size === incoming.length) {
+        const current = new Uint8Array(
+          await this.app.vault.readBinary(existing),
+        );
+        if (current.every((byte, j) => byte === incoming[j])) return path;
+      }
+    }
   }
 
   private isImageFile(fileName: string): boolean {

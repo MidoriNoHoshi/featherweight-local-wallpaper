@@ -123,6 +123,10 @@
   user-select: none;
 }
 
+.wallpaper-file-input {
+  display: none;
+}
+
 .wallpaper-drag-drop-plus,
 .wallpaper-drop-zone-plus {
   font-size: 28px;
